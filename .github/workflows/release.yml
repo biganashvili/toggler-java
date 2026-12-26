@@ -1,0 +1,73 @@
+name: Release
+
+# Publishes to Maven Central when a version tag is pushed (git tag v0.1.1 && git push origin v0.1.1).
+# A published version can never be changed or removed. Run it by hand for a dry run, which
+# builds and signs everything and checks the key and the token, but uploads nothing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+          # Names of the environment variables that settings.xml reads.
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_TOKEN
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - name: Check the tag matches pom.xml
+        if: github.event_name == 'push'
+        run: |
+          version=$(./mvnw -B -q help:evaluate -Dexpression=project.version -DforceStdout)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match pom.xml version $version"
+            exit 1
+          fi
+      # Central rejects signatures it can't check against a public key server.
+      - name: Check the signing key is public
+        run: |
+          key=$(gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
+          for server in "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$key" \
+                        "https://keys.openpgp.org/vks/v1/by-fingerprint/$key"; do
+            if curl -fsS --retry 3 -o /dev/null "$server"; then
+              echo "found $key"
+              exit 0
+            fi
+          done
+          echo "::error::the signing key $key is on neither keyserver.ubuntu.com nor keys.openpgp.org"
+          exit 1
+      - name: Check the Central token
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+        run: |
+          token=$(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_TOKEN" | base64 -w0)
+          echo "::add-mask::$token"
+          curl -fsS --retry 3 -H "Authorization: Bearer $token" \
+            "https://central.sonatype.com/api/v1/publisher/published?namespace=io.github.biganashvili&name=toggler-java&version=0.0.0"
+      - name: Dry run
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          ./mvnw -B -Prelease deploy -DskipUpload=true
+          unzip -l target/central-publishing/central-bundle.zip
+      - name: Publish
+        if: github.event_name == 'push'
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: ./mvnw -B -Prelease deploy
