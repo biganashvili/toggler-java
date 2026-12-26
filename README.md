@@ -136,6 +136,18 @@ Object flags come back as a fresh `Value` on each evaluation, so changing one is
 ./mvnw test -Dopenfeature.version=1.21.0       # against an older SDK
 ```
 
+## Releasing
+
+Set the new version in `pom.xml` and in the dependency example above, and merge that. Then tag it on `main`:
+
+```sh
+git tag v0.1.1 && git push origin v0.1.1   # the Release workflow tests, signs and publishes to Maven Central
+```
+
+A published version can never be changed or removed. To test the workflow without publishing, run it by hand from the Actions tab: it builds and signs everything, and checks the signing key and the Central token, but uploads nothing.
+
+The workflow needs four repository secrets: `CENTRAL_USERNAME` and `CENTRAL_TOKEN` (a user token from [central.sonatype.com](https://central.sonatype.com)), `GPG_PRIVATE_KEY` (ASCII-armored) and `GPG_PASSPHRASE`. The public key must be on `keyserver.ubuntu.com` or `keys.openpgp.org`.
+
 ## Conformance
 
 The provider passes the Toggler conformance suite in CI (`.github/workflows/ci.yml`). To run the suite locally against the test adapter:
