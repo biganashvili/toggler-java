@@ -39,6 +39,10 @@ jobs:
       - name: Check the signing key is public
         run: |
           key=$(gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
+          if [ -z "$key" ]; then
+            echo "::error::no signing key was imported: is the GPG_PRIVATE_KEY secret empty, or a public key?"
+            exit 1
+          fi
           for server in "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$key" \
                         "https://keys.openpgp.org/vks/v1/by-fingerprint/$key"; do
             if curl -fsS --retry 3 -o /dev/null "$server"; then
